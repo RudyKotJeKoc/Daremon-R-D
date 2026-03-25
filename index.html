@@ -1,0 +1,947 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  Activity, Settings, Database, PlaySquare, FileText, Send, 
+  Heart, CheckCircle2, Droplets, Zap, Cpu, Server, 
+  Layers, Download, X, Disc, Printer, Thermometer, Palette,
+  RefreshCcw, Search, ArrowUpDown, Clock, Sparkles
+} from 'lucide-react';
+
+interface TestResult {
+  temp: number;
+  mpa: number;
+}
+
+interface FilamentVariant {
+  colorName: string;
+  hex: string;
+  tests: number;
+  lastTested: string;
+  results: {
+    min: TestResult;
+    mid: TestResult;
+    max: TestResult;
+  };
+}
+
+interface Material {
+  id: number;
+  brand: string;
+  type: 'PLA' | 'PETG' | 'ABS' | 'ASA' | 'TPU' | 'PC' | 'NYLON' | 'PA12';
+  name: string;
+  category: 'RAW' | 'PRINTED';
+  uiColor: string;
+  variants: FilamentVariant[];
+}
+
+type TabId = 'baza' | 'live' | 'jak' | 'wyslij';
+type CategoryFilter = 'ALL' | 'RAW' | 'PRINTED';
+type SortKey = 'mpa' | 'tests' | 'date';
+
+const UI_COLORS: Record<string, string> = {
+  PLA: '#00d2ff',
+  PETG: '#39ff14',
+  ABS: '#ff5a00',
+  ASA: '#ff7b00',
+  TPU: '#ffff00',
+  PC: '#ff00ff',
+  NYLON: '#8a2be2',
+  PA12: '#00fa9a',
+};
+
+const MATERIALS_DB: Material[] = [
+  {
+    id: 1, brand: 'Devil Design', type: 'PLA', name: 'PLA Starter', category: 'PRINTED', uiColor: UI_COLORS.PLA,
+    variants: [
+      { colorName: 'Natural', hex: '#e8e5df', tests: 5, lastTested: '2026-03-24', results: { min: { temp: 200, mpa: 46.5 }, mid: { temp: 215, mpa: 48.2 }, max: { temp: 230, mpa: 43.1 } } },
+      { colorName: 'White', hex: '#ffffff', tests: 4, lastTested: '2026-03-20', results: { min: { temp: 200, mpa: 44.8 }, mid: { temp: 215, mpa: 45.5 }, max: { temp: 230, mpa: 41.0 } } },
+      { colorName: 'Black', hex: '#1a1a1a', tests: 8, lastTested: '2026-03-21', results: { min: { temp: 200, mpa: 45.2 }, mid: { temp: 215, mpa: 47.0 }, max: { temp: 230, mpa: 42.5 } } }
+    ]
+  },
+  {
+    id: 2, brand: 'Fiberlogy', type: 'PETG', name: 'Easy PET-G', category: 'PRINTED', uiColor: UI_COLORS.PETG,
+    variants: [
+      { colorName: 'Silver', hex: '#c0c0c0', tests: 3, lastTested: '2026-03-22', results: { min: { temp: 230, mpa: 48.1 }, mid: { temp: 240, mpa: 51.2 }, max: { temp: 250, mpa: 49.0 } } },
+      { colorName: 'Orange', hex: '#ff8c00', tests: 6, lastTested: '2026-03-15', results: { min: { temp: 230, mpa: 47.5 }, mid: { temp: 240, mpa: 50.8 }, max: { temp: 250, mpa: 48.5 } } },
+      { colorName: 'Blue', hex: '#0000cd', tests: 4, lastTested: '2026-03-18', results: { min: { temp: 230, mpa: 48.0 }, mid: { temp: 240, mpa: 51.5 }, max: { temp: 250, mpa: 49.2 } } }
+    ]
+  },
+  {
+    id: 3, brand: 'Rosa3D', type: 'ABS', name: 'ABS+', category: 'PRINTED', uiColor: UI_COLORS.ABS,
+    variants: [
+      { colorName: 'Red', hex: '#dc143c', tests: 7, lastTested: '2026-03-10', results: { min: { temp: 240, mpa: 40.5 }, mid: { temp: 255, mpa: 42.1 }, max: { temp: 270, mpa: 39.8 } } },
+      { colorName: 'Grey', hex: '#808080', tests: 5, lastTested: '2026-03-11', results: { min: { temp: 240, mpa: 41.2 }, mid: { temp: 255, mpa: 43.0 }, max: { temp: 270, mpa: 40.1 } } }
+    ]
+  },
+  {
+    id: 4, brand: 'PrintMe', type: 'TPU', name: 'Flex 40D', category: 'RAW', uiColor: UI_COLORS.TPU,
+    variants: [
+      { colorName: 'Yellow', hex: '#ffd700', tests: 3, lastTested: '2026-03-01', results: { min: { temp: 210, mpa: 28.5 }, mid: { temp: 225, mpa: 30.2 }, max: { temp: 240, mpa: 27.9 } } },
+      { colorName: 'Black', hex: '#111111', tests: 4, lastTested: '2026-03-05', results: { min: { temp: 210, mpa: 29.1 }, mid: { temp: 225, mpa: 31.0 }, max: { temp: 240, mpa: 28.5 } } }
+    ]
+  },
+  {
+    id: 5, brand: 'Polymaker', type: 'PC', name: 'PolyLite PC', category: 'PRINTED', uiColor: UI_COLORS.PC,
+    variants: [
+      { colorName: 'Transparent', hex: '#e6f2ff', tests: 10, lastTested: '2026-03-25', results: { min: { temp: 250, mpa: 63.5 }, mid: { temp: 265, mpa: 68.4 }, max: { temp: 280, mpa: 64.2 } } }
+    ]
+  },
+  {
+    id: 6, brand: 'Fiberlogy', type: 'NYLON', name: 'Nylon PA12', category: 'RAW', uiColor: UI_COLORS.NYLON,
+    variants: [
+      { colorName: 'Natural', hex: '#f5f5dc', tests: 6, lastTested: '2026-03-19', results: { min: { temp: 255, mpa: 54.2 }, mid: { temp: 265, mpa: 56.9 }, max: { temp: 275, mpa: 52.1 } } },
+      { colorName: 'Red', hex: '#b22222', tests: 4, lastTested: '2026-03-20', results: { min: { temp: 255, mpa: 52.8 }, mid: { temp: 265, mpa: 55.1 }, max: { temp: 275, mpa: 51.5 } } }
+    ]
+  },
+  {
+    id: 7, brand: 'Spectrum', type: 'ASA', name: 'ASA 275', category: 'PRINTED', uiColor: UI_COLORS.ASA,
+    variants: [
+      { colorName: 'Navy Blue', hex: '#000080', tests: 8, lastTested: '2026-03-21', results: { min: { temp: 235, mpa: 42.1 }, mid: { temp: 245, mpa: 44.5 }, max: { temp: 255, mpa: 41.8 } } },
+      { colorName: 'White', hex: '#f8f8ff', tests: 5, lastTested: '2026-03-22', results: { min: { temp: 235, mpa: 40.5 }, mid: { temp: 245, mpa: 42.8 }, max: { temp: 255, mpa: 40.1 } } }
+    ]
+  },
+  {
+    id: 8, brand: 'Prusament', type: 'PLA', name: 'Galaxy Black', category: 'RAW', uiColor: UI_COLORS.PLA,
+    variants: [
+      { colorName: 'Galaxy Black', hex: '#2b2b2b', tests: 9, lastTested: '2026-03-25', results: { min: { temp: 205, mpa: 48.1 }, mid: { temp: 215, mpa: 50.4 }, max: { temp: 225, mpa: 47.0 } } }
+    ]
+  },
+];
+
+const ConfettiExplosion: React.FC<{ trigger: boolean }> = ({ trigger }) => {
+  const [particles, setParticles] = useState<React.ReactNode[]>([]);
+
+  useEffect(() => {
+    if (!trigger) return;
+    const colors = ['#00d2ff', '#39ff14', '#ff5a00', '#ffff00', '#ff00ff'];
+    const newParticles = Array.from({ length: 60 }, (_, i) => {
+      const angle = Math.random() * Math.PI * 2;
+      const velocity = 50 + Math.random() * 100;
+      const tx = Math.cos(angle) * velocity;
+      const ty = Math.sin(angle) * velocity - 50;
+
+      return (
+        <div
+          key={i}
+          className="absolute w-2 h-2 rounded-sm opacity-0"
+          style={{
+            backgroundColor: colors[Math.floor(Math.random() * colors.length)],
+            left: '50%',
+            top: '50%',
+            animation: `explode 1.5s cubic-bezier(0.1, 0.8, 0.3, 1) forwards`,
+            animationDelay: `${Math.random() * 0.1}s`,
+            transform: `translate(-50%, -50%) rotate(${Math.random() * 360}deg)`,
+            ['--tx' as string]: `${tx}px`,
+            ['--ty' as string]: `${ty}px`,
+          } as React.CSSProperties}
+        />
+      );
+    });
+    setParticles(newParticles);
+    const timer = setTimeout(() => setParticles([]), 2500);
+    return () => clearTimeout(timer);
+  }, [trigger]);
+
+  return (
+    <>
+      <style>{`
+        @keyframes explode {
+          0% { transform: translate(-50%, -50%) scale(1) rotate(0deg); opacity: 1; }
+          100% { transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(0) rotate(720deg); opacity: 0; }
+        }
+      `}</style>
+      <div className="absolute inset-0 pointer-events-none z-50 overflow-hidden">{particles}</div>
+    </>
+  );
+};
+
+const Header: React.FC<{ activeTab: TabId; setActiveTab: (t: TabId) => void }> = ({ activeTab, setActiveTab }) => {
+  const [time, setTime] = useState(new Date());
+
+  useEffect(() => {
+    const id = setInterval(() => setTime(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  return (
+    <header className="flex flex-col md:flex-row justify-between items-center p-4 bg-zinc-950 border-b border-zinc-800 sticky top-0 z-50 shadow-[0_4px_30px_rgba(0,0,0,0.5)]">
+      <div className="flex items-center gap-3 mb-4 md:mb-0 cursor-pointer group" onClick={() => setActiveTab('baza')}>
+        <div className="relative w-10 h-10 flex items-center justify-center">
+          <Activity className="absolute text-zinc-500 group-hover:text-zinc-300 transition-colors" size={32} />
+          <Zap className="absolute text-white animate-pulse" size={16} />
+        </div>
+        <div>
+          <h1 className="text-xl font-bold tracking-wider text-white flex items-center gap-2">
+            DAREMON <span className="text-zinc-500 font-light">R&D</span>
+            <span className="bg-red-500/20 text-red-500 border border-red-500/50 text-[9px] px-1.5 py-0.5 rounded font-mono animate-pulse">LIVE</span>
+          </h1>
+          <p className="text-[10px] text-zinc-500 font-mono">MATERIALS TESTING FACILITY</p>
+        </div>
+      </div>
+
+      <nav className="flex flex-wrap justify-center gap-1 bg-zinc-900 rounded-lg p-1 border border-zinc-800">
+        {(['baza', 'live', 'jak', 'wyslij'] as TabId[]).map(tab => {
+          const labels = { baza: 'Baza Wyników', live: 'Test na Żywo', jak: 'Procedury', wyslij: 'Wyślij Szpulę' };
+          const icons = { baza: Database, live: PlaySquare, jak: Settings, wyslij: Send };
+          const Icon = icons[tab];
+          return (
+            <button
+              key={tab}
+              onClick={() => setActiveTab(tab)}
+              className={`flex items-center gap-2 px-3 md:px-4 py-2 rounded-md text-sm font-medium transition-all duration-300 ${
+                activeTab === tab
+                  ? 'bg-zinc-800 text-white shadow-[0_0_15px_rgba(255,255,255,0.05)] border border-zinc-700'
+                  : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50 border border-transparent'
+              }`}
+            >
+              <Icon size={16} className={activeTab === tab ? 'text-blue-400' : ''} />
+              <span className="hidden sm:inline">
+                {labels[tab]} {tab === 'live' && <span className="ml-1 text-[9px] text-zinc-600 bg-zinc-950 px-1 rounded border border-zinc-800">[L]</span>}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="hidden lg:flex items-center gap-3 px-4 py-2 bg-zinc-900 border border-zinc-800 rounded-lg font-mono text-xs shadow-inner">
+        <Clock size={14} className="text-green-400" />
+        <span className="text-green-400 tracking-wider">
+          {time.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+        </span>
+        <span className="text-zinc-600 border-l border-zinc-800 pl-3">[UNITRONICS RT-CORE]</span>
+      </div>
+    </header>
+  );
+};
+
+const TabBaza: React.FC = () => {
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [catFilter, setCatFilter] = useState<CategoryFilter>('ALL');
+  const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState<SortKey>('mpa');
+  const [selectedMat, setSelectedMat] = useState<Material | null>(null);
+  const [activeVariantIdx, setActiveVariantIdx] = useState(0);
+  const [downloadState, setDownloadState] = useState<'idle' | 'done'>('idle');
+
+  const filtered = MATERIALS_DB.filter(m =>
+    (typeFilter === 'ALL' || m.type === typeFilter) &&
+    (catFilter === 'ALL' || m.category === catFilter) &&
+    (m.name.toLowerCase().includes(search.toLowerCase()) || m.brand.toLowerCase().includes(search.toLowerCase()))
+  );
+
+  const sorted = [...filtered].sort((a, b) => {
+    const maxA = Math.max(...a.variants.flatMap(v => [v.results.min.mpa, v.results.mid.mpa, v.results.max.mpa]));
+    const maxB = Math.max(...b.variants.flatMap(v => [v.results.min.mpa, v.results.mid.mpa, v.results.max.mpa]));
+    const testsA = a.variants.reduce((acc, v) => acc + v.tests, 0);
+    const testsB = b.variants.reduce((acc, v) => acc + v.tests, 0);
+
+    if (sortBy === 'mpa') return maxB - maxA;
+    if (sortBy === 'tests') return testsB - testsA;
+
+    const dateA = Math.max(...a.variants.map(v => new Date(v.lastTested).getTime()));
+    const dateB = Math.max(...b.variants.map(v => new Date(v.lastTested).getTime()));
+    return dateB - dateA;
+  });
+
+  const handleDownloadCSV = (mat: Material) => {
+    setDownloadState('done');
+    const variant = mat.variants[activeVariantIdx];
+    const csv = `Brand,Name,Type,Color,Tests,LastTested,Temp_Min,MPa_Min,Temp_Mid,MPa_Mid,Temp_Max,MPa_Max\n${mat.brand},${mat.name},${mat.type},${variant.colorName},${variant.tests},${variant.lastTested},${variant.results.min.temp},${variant.results.min.mpa},${variant.results.mid.temp},${variant.results.mid.mpa},${variant.results.max.temp},${variant.results.max.mpa}`;
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `DaremonRD_${mat.brand.replace(/\s+/g, '')}_${mat.type}_${variant.colorName}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    setTimeout(() => setDownloadState('idle'), 1800);
+  };
+
+  const handleOpenModal = (mat: Material) => {
+    setSelectedMat(mat);
+    setActiveVariantIdx(0);
+  };
+
+  return (
+    <div className="flex flex-col lg:flex-row gap-6 animate-in fade-in duration-300">
+      <div className="w-full lg:w-72 bg-zinc-900/40 p-5 rounded-2xl border border-zinc-800 h-fit backdrop-blur-sm shadow-xl">
+        <div className="relative mb-6">
+          <Search className="absolute left-3 top-3.5 text-zinc-500" size={16} />
+          <input
+            type="text"
+            placeholder="Szukaj filamentu..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="w-full bg-zinc-950 border border-zinc-800 rounded-xl pl-10 py-3 text-sm focus:outline-none focus:border-zinc-600 transition-colors placeholder:text-zinc-600"
+          />
+        </div>
+
+        <div className="flex gap-2 mb-6 bg-zinc-950 p-1 rounded-xl border border-zinc-800">
+          <button onClick={() => setSortBy('mpa')} className={`flex-1 py-2 rounded-lg text-[10px] font-mono flex items-center justify-center gap-1 transition-colors ${sortBy === 'mpa' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}>
+            <ArrowUpDown size={12} /> MAX MPa
+          </button>
+          <button onClick={() => setSortBy('tests')} className={`flex-1 py-2 rounded-lg text-[10px] font-mono flex items-center justify-center gap-1 transition-colors ${sortBy === 'tests' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}>
+            <ArrowUpDown size={12} /> TESTY
+          </button>
+          <button onClick={() => setSortBy('date')} className={`flex-1 py-2 rounded-lg text-[10px] font-mono flex items-center justify-center gap-1 transition-colors ${sortBy === 'date' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'}`}>
+            <Clock size={12} /> DATA
+          </button>
+        </div>
+
+        <div className="space-y-6">
+          <div>
+            <h4 className="text-[10px] font-mono text-zinc-600 mb-2 uppercase tracking-wider pl-1">Forma Materiału</h4>
+            <div className="grid grid-cols-3 gap-2">
+              <button onClick={() => setCatFilter('ALL')} className={`flex flex-col items-center justify-center p-2 rounded-xl border transition-all ${catFilter === 'ALL' ? 'bg-zinc-800 border-zinc-600 text-white' : 'bg-zinc-950 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}>
+                <Database size={16} />
+                <span className="text-[9px] mt-1.5 font-mono">ALL</span>
+              </button>
+              <button onClick={() => setCatFilter('RAW')} className={`flex flex-col items-center justify-center p-2 rounded-xl border transition-all ${catFilter === 'RAW' ? 'bg-zinc-800 border-blue-900/50 text-blue-400' : 'bg-zinc-950 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}>
+                <Disc size={16} />
+                <span className="text-[9px] mt-1.5 font-mono">SZPULA</span>
+              </button>
+              <button onClick={() => setCatFilter('PRINTED')} className={`flex flex-col items-center justify-center p-2 rounded-xl border transition-all ${catFilter === 'PRINTED' ? 'bg-zinc-800 border-green-900/50 text-green-400' : 'bg-zinc-950 border-zinc-800 text-zinc-600 hover:border-zinc-700'}`}>
+                <Printer size={16} />
+                <span className="text-[9px] mt-1.5 font-mono">WYDRUK</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <h4 className="text-[10px] font-mono text-zinc-600 mb-2 uppercase tracking-wider pl-1">Polimer</h4>
+            <div className="grid grid-cols-4 gap-2">
+              <button onClick={() => setTypeFilter('ALL')} className={`flex flex-col items-center justify-center py-2 rounded-xl border transition-all ${typeFilter === 'ALL' ? 'bg-zinc-800 border-zinc-600 text-white' : 'bg-zinc-950 border-zinc-800 text-zinc-500 hover:border-zinc-700'}`}>
+                <Layers size={14} />
+                <span className="text-[9px] mt-1 font-mono">MIX</span>
+              </button>
+              {Object.keys(UI_COLORS).map(type => (
+                <button
+                  key={type}
+                  onClick={() => setTypeFilter(type)}
+                  className={`flex flex-col items-center justify-center py-2 rounded-xl border transition-all ${typeFilter === type ? 'bg-zinc-800 border-current' : 'bg-zinc-950 border-zinc-800 hover:border-zinc-700'}`}
+                  style={{ color: typeFilter === type ? UI_COLORS[type] : '#71717a' }}
+                >
+                  <div className="font-bold text-[10px]">{type.substring(0, 3)}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+        {sorted.map(mat => {
+          const maxMpaAcrossVariants = Math.max(
+            ...mat.variants.flatMap(v => [v.results.min.mpa, v.results.mid.mpa, v.results.max.mpa])
+          );
+          const totalTests = mat.variants.reduce((acc, curr) => acc + curr.tests, 0);
+
+          return (
+            <div
+              key={mat.id}
+              onClick={() => handleOpenModal(mat)}
+              className="group relative bg-zinc-900/60 backdrop-blur-sm rounded-2xl border border-zinc-800 overflow-hidden cursor-pointer transition-all duration-300 hover:scale-[1.02] hover:-translate-y-1 shadow-lg"
+              style={{ ['--hover-glow' as string]: mat.uiColor } as React.CSSProperties}
+            >
+              <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none shadow-[inset_0_0_1px_var(--hover-glow),0_0_25px_color-mix(in_srgb,var(--hover-glow)_15%,transparent)]" />
+              <div className="absolute top-0 right-0 w-32 h-32 opacity-10 blur-2xl group-hover:opacity-20 transition-opacity pointer-events-none" style={{ backgroundColor: mat.uiColor }} />
+
+              <div className="p-6 relative z-10 flex flex-col h-full">
+                <div className="flex justify-between items-start mb-4">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1.5">
+                      {mat.category === 'RAW' ? <Disc size={14} className="text-zinc-500" /> : <Printer size={14} className="text-zinc-500" />}
+                      <h3 className="text-zinc-400 text-xs font-mono uppercase tracking-wider">{mat.brand}</h3>
+                    </div>
+                    <h2 className="text-white font-bold text-lg leading-tight group-hover:text-[var(--hover-glow)] transition-colors">{mat.name}</h2>
+                  </div>
+                  <div className="flex flex-col items-end gap-1.5">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold border" style={{ backgroundColor: `${mat.uiColor}15`, color: mat.uiColor, borderColor: `${mat.uiColor}40` }}>
+                      {mat.type}
+                    </span>
+                    <span className="text-[8px] font-mono text-zinc-500 border border-zinc-800 px-1.5 py-0.5 rounded bg-zinc-950">
+                      {mat.category === 'RAW' ? 'DRUT' : 'WARSTWY'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 mb-6">
+                  <Palette size={12} className="text-zinc-600" />
+                  {mat.variants.map((v, i) => (
+                    <div key={i} className="w-3 h-3 rounded-full border border-zinc-600 shadow-sm" style={{ backgroundColor: v.hex }} title={v.colorName} />
+                  ))}
+                  <span className="text-[9px] text-zinc-500 font-mono ml-1">KOLORÓW: {mat.variants.length}</span>
+                </div>
+
+                <div className="mt-auto pt-4 border-t border-zinc-800/50 flex justify-between items-end">
+                  <div className="flex flex-col">
+                    <span className="text-[10px] text-zinc-500 font-mono mb-1">MAX NAPRĘŻENIE</span>
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-3xl font-bold tracking-tighter" style={{ color: mat.uiColor }}>{maxMpaAcrossVariants.toFixed(1)}</span>
+                      <span className="text-zinc-600 font-mono text-xs">MPa</span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-end">
+                    <span className="text-[10px] text-zinc-500 font-mono mb-1">PRÓBY</span>
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-xl font-bold text-white">{totalTests}</span>
+                      <span className="text-zinc-600 font-mono text-[9px]">szt.</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {selectedMat && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="bg-zinc-950 border border-zinc-800 rounded-3xl max-w-4xl w-full overflow-hidden shadow-2xl relative">
+            <button
+              onClick={() => setSelectedMat(null)}
+              className="absolute top-6 right-6 text-zinc-500 hover:text-white transition-colors bg-zinc-900 p-2 rounded-full border border-zinc-800 z-10"
+            >
+              <X size={20} />
+            </button>
+
+            <div className="p-8 border-b border-zinc-800/80 bg-gradient-to-b from-zinc-900/50 to-transparent relative">
+              <div className="absolute top-0 right-0 w-64 h-64 opacity-10 blur-3xl pointer-events-none" style={{ backgroundColor: selectedMat.uiColor }} />
+
+              <div className="flex items-center gap-3 mb-3">
+                {selectedMat.category === 'RAW' ?
+                  <span className="flex items-center gap-1.5 bg-zinc-900 text-blue-400 text-[10px] font-mono px-2.5 py-1 rounded border border-zinc-800"><Disc size={12}/> SZPULA (DRUT)</span> :
+                  <span className="flex items-center gap-1.5 bg-zinc-900 text-green-400 text-[10px] font-mono px-2.5 py-1 rounded border border-zinc-800"><Printer size={12}/> WYDRUK (WARSTWY)</span>
+                }
+                <span className="px-2.5 py-1 rounded text-[10px] font-mono font-bold border" style={{ backgroundColor: `${selectedMat.uiColor}15`, color: selectedMat.uiColor, borderColor: `${selectedMat.uiColor}40` }}>
+                  {selectedMat.type}
+                </span>
+              </div>
+
+              <h2 className="text-3xl md:text-4xl font-bold text-white mb-2">{selectedMat.brand} - {selectedMat.name}</h2>
+              <div className="text-zinc-500 font-mono text-xs flex gap-4">
+                <span>PROFIL BADANIA: ISO 527-2</span>
+                <span>OSPRZĘT: UNITRONICS RT-CORE</span>
+              </div>
+            </div>
+
+            <div className="p-8 bg-zinc-950/50">
+              <div className="flex flex-col md:flex-row justify-between items-end border-b border-zinc-800/50 pb-6 mb-6">
+                <div className="w-full md:w-auto">
+                  <h4 className="text-[10px] text-zinc-500 font-mono mb-3 uppercase tracking-wider">Pigmentacja (Wariant)</h4>
+                  <div className="flex gap-3">
+                    {selectedMat.variants.map((variant, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => setActiveVariantIdx(idx)}
+                        className={`w-10 h-10 rounded-full border-2 transition-all ${activeVariantIdx === idx ? 'border-white scale-110 shadow-[0_0_15px_rgba(255,255,255,0.2)]' : 'border-zinc-700 hover:border-zinc-500'}`}
+                        style={{ backgroundColor: variant.hex }}
+                        title={variant.colorName}
+                      />
+                    ))}
+                  </div>
+                  <div className="mt-3">
+                    <span className="text-white text-sm font-bold">{selectedMat.variants[activeVariantIdx].colorName}</span>
+                    <span className="text-[10px] font-mono text-zinc-500 ml-3 border-l border-zinc-800 pl-3">
+                      PRÓB DLA KOLORU: <span className="text-white">{selectedMat.variants[activeVariantIdx].tests}</span>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="text-right mt-4 md:mt-0">
+                  <div className="text-[10px] text-zinc-500 font-mono mb-1">OSTATNIA KALIBRACJA / TEST</div>
+                  <div className="text-white font-mono text-sm flex items-center gap-2 justify-end">
+                    <Clock size={14} className="text-zinc-600" /> {selectedMat.variants[activeVariantIdx].lastTested}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+                {(['min', 'mid', 'max'] as const).map((key, i) => {
+                  const data = selectedMat.variants[activeVariantIdx].results[key];
+                  const curveY = key === 'min' ? 10 : key === 'mid' ? 5 : 15;
+
+                  return (
+                    <div key={i} className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 relative overflow-hidden group">
+                      <div className="absolute top-0 right-0 p-3 opacity-20 group-hover:opacity-40 transition-opacity">
+                        <Thermometer size={24} style={{ color: selectedMat.uiColor }} />
+                      </div>
+                      <div className="text-[10px] font-mono text-zinc-500 mb-1">PROFIL {key.toUpperCase()}</div>
+                      <div className="text-lg font-mono text-white mb-4">{data.temp}°C</div>
+
+                      <svg viewBox="0 0 100 60" className="w-full h-16 opacity-80 group-hover:opacity-100 transition-opacity">
+                        <line x1="0" y1="55" x2="100" y2="55" stroke="#3f3f46" strokeWidth="1" />
+                        <line x1="5" y1="0" x2="5" y2="60" stroke="#3f3f46" strokeWidth="1" />
+                        <path
+                          d={`M5 55 Q40 40 70 ${curveY} Q90 ${curveY - 5} 95 ${curveY - 2}`}
+                          fill="none"
+                          stroke={selectedMat.uiColor}
+                          strokeWidth="2.5"
+                          style={{ filter: `drop-shadow(0 0 4px ${selectedMat.uiColor}50)` }}
+                        />
+                        <circle cx="95" cy={curveY - 2} r="3" fill="#fff" />
+                      </svg>
+
+                      <div className="mt-3 flex items-baseline gap-1">
+                        <span className="text-3xl font-bold tracking-tighter" style={{ color: selectedMat.uiColor }}>{data.mpa.toFixed(1)}</span>
+                        <span className="text-[10px] font-mono text-zinc-500">MPa</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <button
+                onClick={() => handleDownloadCSV(selectedMat)}
+                className="w-full mx-auto flex items-center justify-center gap-3 px-8 py-4 bg-zinc-100 text-zinc-950 hover:bg-white rounded-2xl font-bold font-mono transition-transform hover:scale-[1.01] active:scale-95 shadow-[0_0_20px_rgba(255,255,255,0.1)]"
+              >
+                {downloadState === 'done' ? <CheckCircle2 className="text-green-600" size={20} /> : <Download size={20} />}
+                {downloadState === 'done' ? 'LOG CSV ZAPISANY LOKALNIE' : 'POBIERZ PEŁNY LOG CSV (MODBUS TCP)'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const TabLive: React.FC = () => {
+  const [selectedMaterial, setSelectedMaterial] = useState(MATERIALS_DB[0]);
+  const [testing, setTesting] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [broken, setBroken] = useState(false);
+  const [confettiTrigger, setConfettiTrigger] = useState(false);
+
+  const activeColor = selectedMaterial.uiColor;
+
+  useEffect(() => {
+    if (!testing) return;
+    const interval = setInterval(() => {
+      setProgress(p => {
+        const newP = p + (Math.random() * 1.5 + 0.5);
+        if (newP >= 100) {
+          setBroken(true);
+          setTesting(false);
+          return 100;
+        }
+        return newP;
+      });
+    }, 50);
+    return () => clearInterval(interval);
+  }, [testing]);
+
+  useEffect(() => {
+    if (broken) setConfettiTrigger(true);
+  }, [broken]);
+
+  const startTest = () => {
+    setProgress(0);
+    setBroken(false);
+    setTesting(true);
+    setConfettiTrigger(false);
+  };
+
+  const pathData = useMemo(() => {
+    let d = 'M 0 300 ';
+    for (let x = 1; x <= 100; x++) {
+      let y = 300;
+      if (x < 20) y = 300 - (x * 7.5);
+      else if (x < 80) y = 150 - (Math.pow(x - 20, 0.7) * 4);
+      else y = 150 - (Math.pow(60, 0.7) * 4) + ((x - 80) * 1.2);
+
+      const noise = (Math.random() * 4) - 2;
+      d += `L ${x * 10} ${Math.max(0, y + noise)} `;
+    }
+    return d;
+  }, [selectedMaterial.id]);
+
+  const pathLength = 1200;
+  const dashOffset = pathLength - (progress / 100) * pathLength;
+  const points = pathData.split('L ');
+  const pointIndex = Math.max(1, Math.min(points.length - 1, Math.floor(progress)));
+  const point = points[pointIndex]?.trim().split(' ') ?? ['0', '300'];
+  const circleX = Number(point[0]) || 0;
+  const circleY = Number(point[1]) || 300;
+
+  return (
+    <div className="flex flex-col items-center animate-in fade-in duration-300">
+      <div className="mb-8 w-full">
+        <div className="text-[10px] font-mono text-zinc-500 mb-3 uppercase tracking-wider text-center">Wybierz Profil Badawczy Materiału</div>
+        <div className="flex gap-3 flex-wrap justify-center">
+          {MATERIALS_DB.map(mat => (
+            <button
+              key={mat.id}
+              disabled={testing}
+              onClick={() => { setSelectedMaterial(mat); setProgress(0); setBroken(false); setConfettiTrigger(false); }}
+              className={`px-4 py-2 rounded-xl flex items-center gap-2 text-xs font-bold transition-all ${
+                selectedMaterial.id === mat.id
+                  ? 'shadow-[0_0_15px_currentColor] scale-105'
+                  : 'opacity-60 hover:opacity-100 hover:scale-105'
+              } ${testing ? 'cursor-not-allowed opacity-30' : ''}`}
+              style={{
+                backgroundColor: selectedMaterial.id === mat.id ? `${mat.uiColor}20` : '#18181b',
+                color: mat.uiColor,
+                border: selectedMaterial.id === mat.id ? `1px solid ${mat.uiColor}` : '1px solid #27272a'
+              }}
+            >
+              <Layers size={14} />
+              {mat.name}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="w-full flex justify-between items-center mb-6">
+        <div>
+          <h2 className="text-2xl font-bold text-white flex items-center gap-3">
+            <span className="relative flex h-3 w-3">
+              {(testing || broken) && <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>}
+              <span className={`relative inline-flex rounded-full h-3 w-3 ${testing ? 'bg-red-500' : 'bg-zinc-600'}`}></span>
+            </span>
+            LIVE TEST STREAM
+          </h2>
+          <p className="text-zinc-500 font-mono text-sm">UNITRONICS RT-CORE INTERFACE</p>
+        </div>
+        <button
+          onClick={startTest}
+          disabled={testing}
+          className={`px-6 py-3 rounded-xl font-mono font-bold flex items-center gap-2 transition-all ${
+            testing ? 'bg-zinc-800 text-zinc-600 cursor-not-allowed' : 'bg-zinc-100 text-zinc-900 hover:bg-white hover:scale-105 shadow-[0_0_20px_rgba(255,255,255,0.2)]'
+          }`}
+        >
+          {testing ? <RefreshCcw className="animate-spin" size={18} /> : <PlaySquare size={18} />}
+          {testing ? 'TRWA POMIAR...' : 'URUCHOM SEKWENCJĘ'}
+        </button>
+      </div>
+
+      <div className="w-full relative bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl h-[450px]">
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(255,0,0,0.06),rgba(0,255,0,0.02),rgba(0,0,255,0.06))] bg-[length:100%_4px,3px_100%] z-0 pointer-events-none opacity-50 mix-blend-overlay"></div>
+        <div className="absolute inset-0" style={{ backgroundImage: 'linear-gradient(#27272a 1px, transparent 1px), linear-gradient(90deg, #27272a 1px, transparent 1px)', backgroundSize: '40px 40px', opacity: 0.3 }}></div>
+
+        <div className="absolute left-10 top-10 bottom-10 w-px bg-zinc-700"></div>
+        <div className="absolute left-10 bottom-10 right-10 h-px bg-zinc-700"></div>
+        <span className="absolute left-2 top-4 text-zinc-500 font-mono text-xs rotate-[-90deg] origin-left">Naprężenie [MPa]</span>
+        <span className="absolute right-4 bottom-2 text-zinc-500 font-mono text-xs">Wydłużenie [%]</span>
+
+        <svg className="absolute inset-0 w-full h-full pt-10 pb-10 pl-10 pr-10 overflow-visible z-10" preserveAspectRatio="none" viewBox="0 0 1000 300">
+          <path
+            d={pathData}
+            fill="none"
+            stroke={broken ? '#52525b' : activeColor}
+            strokeWidth="3"
+            strokeLinejoin="round"
+            strokeDasharray={broken ? '15, 15' : pathLength}
+            strokeDashoffset={broken ? 0 : dashOffset}
+            className="transition-all duration-75"
+            style={{ filter: broken ? 'none' : `drop-shadow(0 0 8px ${activeColor})` }}
+          />
+          {!broken && testing && progress > 0 && (
+            <circle
+              cx={circleX}
+              cy={circleY}
+              r="6"
+              fill="#fff"
+              style={{ filter: 'drop-shadow(0 0 12px #fff)' }}
+            />
+          )}
+        </svg>
+
+        {broken && (
+          <div className="absolute inset-0 flex items-center justify-center bg-zinc-950/80 backdrop-blur-sm animate-in fade-in duration-300 z-20">
+            <ConfettiExplosion trigger={confettiTrigger} />
+            <div className="text-center transform scale-150 p-8 border border-zinc-800 rounded-3xl bg-zinc-900/90 shadow-2xl relative overflow-hidden" style={{ boxShadow: `0 0 60px ${activeColor}20` }}>
+              <div className="absolute inset-0 opacity-10" style={{ background: `radial-gradient(circle at center, ${activeColor}, transparent)` }}></div>
+              <div className="text-red-500 font-mono text-sm mb-2 flex items-center justify-center gap-2">
+                <Zap size={16} className="animate-pulse" /> PRÓBKA ZERWANA
+              </div>
+              <div className="text-6xl font-bold tracking-tighter" style={{ color: activeColor, textShadow: `0 0 20px ${activeColor}40` }}>
+                {selectedMaterial.variants[0].results.mid.mpa.toFixed(1)} <span className="text-2xl text-zinc-500 font-normal tracking-normal">MPa</span>
+              </div>
+              <div className="mt-4 flex gap-4 justify-center text-xs font-mono text-zinc-400">
+                <span>MATERIAŁ: {selectedMaterial.type}</span>
+                <span>T_TEST: {selectedMaterial.variants[0].results.mid.temp}°C</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="absolute top-4 right-4 flex flex-col gap-2 font-mono text-xs text-right pointer-events-none z-10 bg-zinc-950/80 p-3 rounded-lg border border-zinc-800 backdrop-blur-sm">
+          <div className="text-zinc-500">PROFIL: <span className="text-white">ISO 527-2</span></div>
+          <div className="text-zinc-500">PRĘDKOŚĆ: <span className="text-white">50 mm/min</span></div>
+          <div className="text-zinc-500">SERWO: <span className={testing ? 'text-green-500 animate-pulse' : 'text-zinc-600'}>{testing ? 'RUN' : 'STOP'}</span></div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const TabJakTestujemy: React.FC = () => (
+  <div className="space-y-12 animate-in fade-in duration-300">
+    <div className="text-center mb-8">
+      <h2 className="text-3xl font-bold text-white mb-2">Procedura Badawcza</h2>
+      <p className="text-zinc-500 font-mono tracking-widest text-sm">STANDARYZACJA. TRÓJSTOPNIOWY POMIAR. DETERMINIZM.</p>
+    </div>
+
+    <div className="grid md:grid-cols-2 gap-8 mb-12">
+      <div className="bg-zinc-900 border border-zinc-800 p-8 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition-colors shadow-lg">
+        <div className="absolute top-0 right-0 p-6 opacity-5 group-hover:opacity-10 transition-opacity transform group-hover:scale-110 duration-500"><Disc size={120} /></div>
+        <h3 className="text-xl font-bold text-white mb-4 flex items-center gap-3">
+          <span className="p-2 bg-blue-500/10 rounded-lg"><Disc className="text-blue-500" size={24} /></span>
+          Wariant 1: Czysty Filament (Szpula)
+        </h3>
+        <p className="text-zinc-400 text-sm leading-relaxed mb-6">
+          Testujemy bezpośrednio nienaruszoną strukturę polimeru. W tym wariancie pomijamy wpływ retrakcji, zjawisk termicznych zachodzących w dyszy oraz jakości ekstruzji. Pomiar wskazuje czysty i natywny próg zerwania drutu.
+        </p>
+        <ul className="space-y-3 font-mono text-xs text-zinc-500">
+          <li className="flex items-center gap-2"><div className="w-1 h-1 bg-blue-500 rounded-full"></div> Próbka pobierana prosto z nawoju</li>
+          <li className="flex items-center gap-2"><div className="w-1 h-1 bg-blue-500 rounded-full"></div> Pomiar jednorodności: mikrometr optyczny</li>
+          <li className="flex items-center gap-2"><div className="w-1 h-1 bg-blue-500 rounded-full"></div> Kontekst: Kontrola jakości bazy materiałowej</li>
+        </ul>
+      </div>
+
+      <div className="bg-zinc-900 border border-zinc-800 p-8 rounded-2xl relative overflow-hidden group hover:border-zinc-700 transition-colors shadow-lg">
+        <div className="absolute top-0 right-0 p-6 opacity-5 group-hover:opacity-10 transition-opacity transform group-hover:scale-110 duration-500"><Printer size={120} /></div>
+        <h3 className="text-xl font-bold text-white mb-4 flex items-center gap-3">
+          <span className="p-2 bg-green-500/10 rounded-lg"><Printer className="text-green-500" size={24} /></span>
+          Wariant 2: Próbka Wydrukowana (ISO)
+        </h3>
+        <p className="text-zinc-400 text-sm leading-relaxed mb-6">
+          Symulacja realnych warunków. Testujemy nie tylko sam plastik, ale <strong className="text-zinc-200">adhezję międzywarstwową</strong>. Próbki są drukowane płasko, badając siły ścinające i rozciągające na łączeniach.
+        </p>
+        <ul className="space-y-3 font-mono text-xs text-zinc-500">
+          <li className="flex items-center gap-2"><div className="w-1 h-1 bg-green-500 rounded-full"></div> Znormalizowane wiosełka pomiarowe 1A</li>
+          <li className="flex items-center gap-2"><div className="w-1 h-1 bg-green-500 rounded-full"></div> 100% infill, orientacja linii: wzdłużna osi X</li>
+          <li className="flex items-center gap-2"><div className="w-1 h-1 bg-green-500 rounded-full"></div> Kontekst: Użyteczność końcowa w druku FDM</li>
+        </ul>
+      </div>
+    </div>
+
+    <div className="grid md:grid-cols-3 gap-8">
+      {[
+        { step: 1, icon: Droplets, title: 'Kondycjonowanie', desc: 'Zrzucenie wilgoci (<15%) dla uniknięcia pękania polimerów w dyszy.', color: UI_COLORS.PLA },
+        { step: 2, icon: Thermometer, title: 'Zasada 3 Temperatur', desc: 'Drukujemy próbki w T(min), T(mid) i T(max) zalecanych przez producenta.', color: UI_COLORS.PETG },
+        { step: 3, icon: Cpu, title: 'Pomiar Serwo / PLC', desc: 'Zrywarka rejestruje logi przez RT-Core, uwzględniając delaminację.', color: UI_COLORS.ABS },
+      ].map((item, idx) => (
+        <div key={idx} className="bg-zinc-950 p-6 rounded-2xl border border-zinc-800 flex flex-col items-center text-center shadow-xl group hover:border-zinc-700 transition-colors">
+          <div className="w-16 h-16 rounded-full flex items-center justify-center mb-5 bg-zinc-900 border-2 group-hover:scale-110 transition-transform duration-300" style={{ borderColor: item.color, color: item.color, boxShadow: `0 0 20px ${item.color}20` }}>
+            <item.icon size={28} />
+          </div>
+          <h3 className="text-white font-bold mb-2">0{item.step} {item.title}</h3>
+          <p className="text-zinc-500 text-xs leading-relaxed">{item.desc}</p>
+        </div>
+      ))}
+    </div>
+
+    <div className="mt-16 bg-zinc-900 rounded-3xl border border-zinc-800 p-8 grid grid-cols-1 lg:grid-cols-2 gap-12 items-center shadow-2xl">
+      <div>
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-950 border border-zinc-800 text-[10px] font-mono text-zinc-400 mb-4">
+          <Sparkles size={12} className="text-yellow-500" /> SYSTEM ARCHITECTURE
+        </div>
+        <h3 className="text-3xl font-bold text-white mb-6">Hardware RT-Core</h3>
+        <p className="text-zinc-400 mb-8 leading-relaxed text-sm">
+          Platforma bazuje na przemysłowym sterowniku <span className="text-white font-bold mx-1">Unitronics</span>, zapewniającym determinizm czasu rzeczywistego. Za trajektorię odpowiada serwonapęd, a precyzja pomiaru drogi realizowana jest przez liniał optyczny <span className="text-white font-bold mx-1">Heidenhain</span> z rozdzielczością μm.
+        </p>
+        <ul className="space-y-4 font-mono text-xs">
+          <li className="flex items-center gap-4 text-zinc-300 bg-zinc-950 p-3 rounded-xl border border-zinc-800/50">
+            <CheckCircle2 size={18} className="text-green-500 shrink-0" /> Czas cyklu PLC: 1 ms
+          </li>
+          <li className="flex items-center gap-4 text-zinc-300 bg-zinc-950 p-3 rounded-xl border border-zinc-800/50">
+            <CheckCircle2 size={18} className="text-green-500 shrink-0" /> Przetwornik A/C: 24-bit
+          </li>
+          <li className="flex items-center gap-4 text-zinc-300 bg-zinc-950 p-3 rounded-xl border border-zinc-800/50">
+            <CheckCircle2 size={18} className="text-green-500 shrink-0" /> Zapis logów: SD + Modbus TCP
+          </li>
+        </ul>
+      </div>
+      <div className="relative aspect-square md:aspect-video bg-zinc-950 rounded-2xl border border-zinc-800 overflow-hidden flex items-center justify-center group shadow-inner">
+        <div className="absolute inset-0 bg-[linear-gradient(#18181b_1px,transparent_1px),linear-gradient(90deg,#18181b_1px,transparent_1px)] bg-[size:20px_20px] opacity-50"></div>
+        <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-b from-blue-500/5 to-transparent animate-pulse mix-blend-overlay"></div>
+        <Server className="text-zinc-800 absolute w-48 h-48 md:w-64 md:h-64 transition-transform duration-700 group-hover:scale-105" strokeWidth={1} />
+        <div className="z-10 font-mono text-green-500/80 text-xs bg-zinc-950/90 px-4 py-2 rounded-lg border border-zinc-800 backdrop-blur shadow-[0_0_15px_rgba(0,255,0,0.1)] flex items-center gap-2">
+          <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-ping"></div>
+          [MODUŁ RT-CORE UNITRONICS ODPYTYWANY]
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+const TabWyslij: React.FC = () => (
+  <div className="max-w-4xl mx-auto animate-in fade-in duration-300">
+    <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-8 mb-8 shadow-xl relative overflow-hidden">
+      <div className="absolute top-0 right-0 w-64 h-64 bg-blue-500/5 blur-3xl rounded-full pointer-events-none -translate-y-1/2 translate-x-1/3"></div>
+
+      <h2 className="text-2xl font-bold text-white mb-6">Kolejka Laboratorium</h2>
+      <div className="flex justify-between text-xs font-mono text-zinc-400 mb-3">
+        <span>Obciążenie: Średnie</span>
+        <span className="text-white bg-zinc-950 px-2 py-1 rounded border border-zinc-800">Estymowany czas: 14 dni</span>
+      </div>
+      <div className="w-full bg-zinc-950 rounded-full h-4 border border-zinc-800 overflow-hidden shadow-inner">
+        <div className="bg-gradient-to-r from-blue-500 via-teal-400 to-green-500 h-full rounded-full w-[65%] relative overflow-hidden">
+          <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiPjxwYXRoIGQ9Ik0tMiAwbDEwIDEwTTEwIDBMLTIgMTAiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLW9wYWNpdHk9IjAuMiIgc3Ryb2tlLXdpZHRoPSIxIi8+PC9zdmc+')]"></div>
+        </div>
+      </div>
+      <div className="flex justify-between text-[10px] font-mono text-zinc-600 mt-3 pl-1">
+        <span>0</span>
+        <span>POJEMNOŚĆ MIESIĘCZNA (100)</span>
+      </div>
+    </div>
+
+    <div className="grid md:grid-cols-2 gap-8">
+      <div className="space-y-8">
+        <div>
+          <h3 className="text-2xl font-bold text-white mb-4">Zgłoszenie Materiału</h3>
+          <p className="text-zinc-400 text-sm leading-relaxed">
+            Ponieważ badamy próbki w 3 temperaturach oraz dla konkretnych wariantów kolorystycznych, musisz podać pełną specyfikację producenta. System sam przeliczy wartość środkową. Każdy nadawca otrzymuje unikalny certyfikat PDF wygenerowany przez system RT-Core.
+          </p>
+        </div>
+
+        <div className="bg-gradient-to-br from-zinc-900 to-zinc-950 border border-zinc-800 p-5 rounded-2xl flex items-start gap-4 shadow-lg">
+          <div className="p-3 bg-blue-500/10 rounded-xl shrink-0">
+            <FileText className="text-blue-400" size={24} />
+          </div>
+          <div>
+            <h4 className="text-white font-bold text-sm mb-1">Certyfikat z podpisem darczyńcy</h4>
+            <p className="text-zinc-500 text-xs leading-relaxed">Zawiera kompletny log CSV z tensometru i wyliczenia delaminacji, gotowy do udostępnienia w sieci.</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-8 shadow-xl">
+        <form className="space-y-5" onSubmit={(e) => e.preventDefault()}>
+          <div>
+            <label className="block text-[10px] font-mono text-zinc-400 mb-1.5 pl-1">PRODUCENT FILAMENTU</label>
+            <input type="text" className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-zinc-500 transition-colors text-sm shadow-inner" placeholder="np. Fiberlogy" />
+          </div>
+
+          <div className="flex gap-4">
+            <div className="flex-1">
+              <label className="block text-[10px] font-mono text-zinc-400 mb-1.5 pl-1">TYP MATERIAŁU</label>
+              <select className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-zinc-500 transition-colors appearance-none text-sm shadow-inner">
+                <option>PLA</option>
+                <option>PETG</option>
+                <option>ABS / ASA</option>
+                <option>TPU / FLEX</option>
+                <option>PC / NYLON / INNE</option>
+              </select>
+            </div>
+            <div className="flex-1">
+              <label className="block text-[10px] font-mono text-zinc-400 mb-1.5 pl-1">KOLOR (PIGMENT)</label>
+              <input type="text" className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-zinc-500 transition-colors text-sm shadow-inner" placeholder="np. Galaxy Black" />
+            </div>
+          </div>
+
+          <div className="flex gap-4">
+            <div className="flex-1">
+              <label className="block text-[10px] font-mono text-zinc-400 mb-1.5 pl-1">T. MIN [°C]</label>
+              <input type="number" className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-zinc-500 transition-colors text-sm shadow-inner" placeholder="np. 200" />
+            </div>
+            <div className="flex-1">
+              <label className="block text-[10px] font-mono text-zinc-400 mb-1.5 pl-1">T. MAX [°C]</label>
+              <input type="number" className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-zinc-500 transition-colors text-sm shadow-inner" placeholder="np. 230" />
+            </div>
+          </div>
+
+          <div className="pt-2">
+            <label className="block text-[10px] font-mono text-zinc-400 mb-1.5 pl-1">NICK DARCZYŃCY (Do atestu)</label>
+            <input type="text" className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-zinc-500 transition-colors text-sm shadow-inner" />
+          </div>
+          <button className="w-full bg-white text-zinc-950 font-bold font-mono py-4 rounded-xl mt-4 hover:bg-zinc-200 transition-transform hover:scale-[1.02] active:scale-95 text-sm shadow-[0_0_20px_rgba(255,255,255,0.1)]">
+            GENERUJ ETYKIETĘ NADANIA
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+);
+
+const Footer: React.FC = () => {
+  const [feedLogs, setFeedLogs] = useState([
+    'SYS_INIT: Modbus TCP connected',
+    'DATA: Zapis na kartę SD aktywny',
+    'INFO: Oczekuję na próbkę...'
+  ]);
+
+  useEffect(() => {
+    const logs = [
+      'CALIBRATION: Tensometr wyzerowany',
+      'DATA: Zrzut bufora pamięci OK',
+      'SYS: Korekta temperatury PID',
+      'NETWORK: Synchronizacja bazy zakończona',
+      'INFO: Zrywarka w trybie gotowości',
+      'SYS: Serwomotor diagnostyka - PASS'
+    ];
+
+    const interval = setInterval(() => {
+      setFeedLogs(prev => [...prev.slice(1), logs[Math.floor(Math.random() * logs.length)]]);
+    }, 8000);
+    return () => clearInterval(interval);
+  }, []);
+
+  return (
+    <footer className="mt-auto border-t border-zinc-800 bg-zinc-950 pt-8 pb-6 px-4 relative z-10">
+      <div className="max-w-7xl mx-auto">
+        <div className="mb-6 flex items-center gap-4 bg-zinc-900/50 p-3 rounded-lg border border-zinc-800/50 overflow-hidden">
+          <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse shrink-0"></div>
+          <div className="flex flex-col gap-1 text-[9px] font-mono text-zinc-500 truncate h-10 overflow-hidden">
+            {feedLogs.map((log, i) => (
+              <div key={i} className={`truncate transition-all duration-500 ${i === 2 ? 'text-zinc-300' : 'opacity-50'}`}>
+                {`[${new Date().toLocaleTimeString('pl-PL', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}] ${log}`}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col md:flex-row justify-between items-center gap-4">
+          <div className="text-zinc-600 text-xs font-mono">
+            &copy; {new Date().getFullYear()} DAREMON R&D. PROCEDURY BADAWCZE OPEN-SOURCE.
+          </div>
+
+          <div className="flex items-center gap-3 bg-zinc-900 border border-zinc-800 py-2.5 px-5 rounded-full shadow-inner">
+            <Heart size={14} className="text-red-500 shrink-0 animate-pulse" />
+            <span className="text-zinc-400 text-[10px] font-mono font-medium tracking-wide">
+              ZERO WASTE. ZERWANE PRÓBKI → <span className="text-white">RECYKLING ZABAWEK DLA DZIECI</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+};
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<TabId>('baza');
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key.toLowerCase() === 'l') setActiveTab('live');
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-zinc-950 text-zinc-300 font-sans flex flex-col selection:bg-white selection:text-black relative overflow-x-hidden">
+      <div className="fixed inset-0 bg-[radial-gradient(#27272a_1px,transparent_1px)] bg-[length:40px_40px] opacity-20 pointer-events-none z-0" />
+
+      <div className="relative z-10 flex flex-col min-h-screen">
+        <Header activeTab={activeTab} setActiveTab={setActiveTab} />
+
+        <main className="flex-1 max-w-7xl w-full mx-auto p-4 md:p-8">
+          {activeTab === 'baza' && <TabBaza />}
+          {activeTab === 'live' && <TabLive />}
+          {activeTab === 'jak' && <TabJakTestujemy />}
+          {activeTab === 'wyslij' && <TabWyslij />}
+        </main>
+
+        <Footer />
+      </div>
+    </div>
+  );
+}
